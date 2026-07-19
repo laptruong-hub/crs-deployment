@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  postgres-iam:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: rootpassword
+      POSTGRES_DB: iam_service_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-iam-data:/var/lib/postgresql/data
+    networks:
+      - crs-network
+    restart: unless-stopped
+
+  iam-service:
+    # THAY ĐỔI: Sử dụng image tải từ Docker Hub thay vì build từ code local
+    image: yourdockerhub/iam-service:latest
+    container_name: iam-service
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-iam:5432/iam_service_db
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=rootpassword
+    depends_on:
+      - postgres-iam
+    networks:
+      - crs-network
+    restart: always
+
+  # --- Bạn copy tương tự cho car-management, booking-service ---
+  # Ví dụ:
+  # car-management:
+  #   image: yourdockerhub/car-management:latest
+  #   ...
+
+networks:
+  crs-network:
+    driver: bridge
+
+volumes:
+  postgres-iam-data:
