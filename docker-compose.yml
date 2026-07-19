@@ -1,41 +1,150 @@
-version: '3.8'
+version: "3.9"
 
 services:
+  # ==========================================
+  # Databases & Message Brokers
+  # ==========================================
   postgres-iam:
     image: postgres:15-alpine
-    environment:
-      POSTGRES_USER: root
-      POSTGRES_PASSWORD: rootpassword
-      POSTGRES_DB: iam_service_db
+    container_name: postgres-iam
     ports:
-      - "5433:5432"
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: iam_service_db
     volumes:
       - postgres-iam-data:/var/lib/postgresql/data
     networks:
       - crs-network
     restart: unless-stopped
 
+  postgres-car:
+    image: postgres:15-alpine
+    container_name: postgres-car
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: car_management_db
+    volumes:
+      - postgres-car-data:/var/lib/postgresql/data
+    networks:
+      - crs-network
+    restart: unless-stopped
+
+  postgres-booking:
+    image: postgres:15-alpine
+    container_name: postgres-booking
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_DB: booking_service_db
+    volumes:
+      - postgres-booking-data:/var/lib/postgresql/data
+    networks:
+      - crs-network
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - crs-network
+    restart: unless-stopped
+
+  # ==========================================
+  # Backend Services (Kéo từ Docker Hub)
+  # ==========================================
   iam-service:
-    # THAY ĐỔI: Sử dụng image tải từ Docker Hub thay vì build từ code local
-    image: yourdockerhub/iam-service:latest
+    image: laptruong299/iam-service:latest
     container_name: iam-service
     ports:
       - "8080:8080"
     environment:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-iam:5432/iam_service_db
-      - SPRING_DATASOURCE_USERNAME=root
-      - SPRING_DATASOURCE_PASSWORD=rootpassword
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=123456
     depends_on:
       - postgres-iam
     networks:
       - crs-network
-    restart: always
+    restart: unless-stopped
 
-  # --- Bạn copy tương tự cho car-management, booking-service ---
-  # Ví dụ:
-  # car-management:
-  #   image: yourdockerhub/car-management:latest
-  #   ...
+  car-management:
+    image: laptruong299/car-management:latest
+    container_name: car-management
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-car:5432/car_management_db
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=123456
+      - SPRING_RABBITMQ_HOST=rabbitmq
+    depends_on:
+      - postgres-car
+      - rabbitmq
+    networks:
+      - crs-network
+    restart: unless-stopped
+
+  booking-service:
+    image: laptruong299/booking-service:latest
+    container_name: booking-service
+    ports:
+      - "8082:8082"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-booking:5432/booking_service_db
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=123456
+      - SPRING_RABBITMQ_HOST=rabbitmq
+      - IAM_SERVICE_URL=http://iam-service:8080
+      - CAR_MANAGEMENT_SERVICE_URL=http://car-management:8081
+    depends_on:
+      - postgres-booking
+      - rabbitmq
+      - iam-service
+      - car-management
+    networks:
+      - crs-network
+    restart: unless-stopped
+
+  api-gateway:
+    image: laptruong299/api-gateway:latest
+    container_name: api-gateway
+    ports:
+      - "8888:8888"
+    environment:
+      - IAM_SERVICE_URL=http://iam-service:8080
+      - CAR_MANAGEMENT_SERVICE_URL=http://car-management:8081
+      - BOOKING_SERVICE_URL=http://booking-service:8082
+    depends_on:
+      - iam-service
+      - car-management
+      - booking-service
+    networks:
+      - crs-network
+    restart: unless-stopped
+
+  # ==========================================
+  # Frontend Service (Kéo từ Docker Hub)
+  # ==========================================
+  car-rental:
+    image: laptruong299/car-rental:latest
+    container_name: car-rental
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api-gateway
+    networks:
+      - crs-network
+    restart: unless-stopped
 
 networks:
   crs-network:
@@ -43,3 +152,5 @@ networks:
 
 volumes:
   postgres-iam-data:
+  postgres-car-data:
+  postgres-booking-data:
